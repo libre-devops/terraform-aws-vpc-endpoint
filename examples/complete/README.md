@@ -38,8 +38,8 @@ of the rest only the documents and parameters that AWS publishes. The other two 
 which lets this account's identities through.
 
 The preset `tasks` is what a Fargate task needs to pull its image from Amazon ECR and write its log:
-`ecr.api`, `ecr.dkr`, `logs` and the gateway endpoint for `s3`, which takes the route table. Three security
-groups show how narrow the path can be:
+`ecr.api`, `ecr.dkr`, `logs` and the gateway endpoint for `s3`, which writes its route into the route table of
+the subnets. Three security groups show how narrow the path can be:
 
 | Security group | In | Out |
 |----------------|----|-----|
@@ -76,7 +76,8 @@ data "aws_ec2_managed_prefix_list" "s3" {
 locals {
   region = lookup(var.regions, var.loc, "eu-west-2")
 
-  vpc_name = "vpc-${var.short}-${var.loc}-${terraform.workspace}-002"
+  vpc_name         = "vpc-${var.short}-${var.loc}-${terraform.workspace}-002"
+  route_table_name = "rt-${var.short}-${var.loc}-${terraform.workspace}-002"
 
   # AWS refuses a name that begins sg-, so this one begins secgrp-.
   group_name = "secgrp-${var.short}-${var.loc}-${terraform.workspace}-endpoints"
@@ -88,7 +89,7 @@ locals {
   # What every endpoint here has in common.
   endpoint = {
     vpc_id             = module.vpc.ids[local.vpc_name]
-    subnet_ids         = [for name in ["private-a", "private-b"] : module.vpc.subnet_ids["${local.vpc_name}/${name}"]]
+    subnet_ids         = module.vpc.subnet_ids_by_vpc[local.vpc_name]
     security_group_ids = [module.security_group.ids[local.group_name]]
   }
 
@@ -147,7 +148,7 @@ module "tags" {
 # Two subnets in two zones with no way out: no internet gateway and no NAT gateway.
 module "vpc" {
   source  = "libre-devops/vpc/aws"
-  version = "~> 6.0"
+  version = "~> 6.2"
 
   region = local.region
   tags   = module.tags.tags
@@ -160,6 +161,22 @@ module "vpc" {
         "private-a" = { cidr_block = cidrsubnet(var.cidr_block, 8, 0), availability_zone = data.aws_availability_zones.available.names[0] }
         "private-b" = { cidr_block = cidrsubnet(var.cidr_block, 8, 1), availability_zone = data.aws_availability_zones.available.names[1] }
       }
+    }
+  }
+}
+
+# The route table of the subnets. The gateway endpoint for S3 writes its route into it.
+module "route_table" {
+  source  = "libre-devops/route-table/aws"
+  version = "~> 6.0"
+
+  region = local.region
+  tags   = module.tags.tags
+
+  route_tables = {
+    (local.route_table_name) = {
+      vpc_id              = module.vpc.ids[local.vpc_name]
+      subnet_associations = module.vpc.subnet_ids
     }
   }
 }
@@ -242,7 +259,7 @@ module "vpc_endpoint" {
       subnet_ids         = local.endpoint.subnet_ids
       security_group_ids = [module.security_group.ids[local.tasks_endpoint_group_name]]
       services           = ["ecs-fargate"]
-      route_table_ids    = [module.vpc.route_table_ids["${local.vpc_name}/private"]]
+      route_table_ids    = [module.route_table.ids[local.route_table_name]]
       tags               = { Purpose = "Tasks" }
     }
   }
@@ -266,9 +283,10 @@ module "vpc_endpoint" {
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| <a name="module_route_table"></a> [route\_table](#module\_route\_table) | libre-devops/route-table/aws | ~> 6.0 |
 | <a name="module_security_group"></a> [security\_group](#module\_security\_group) | libre-devops/security-group/aws | ~> 6.0 |
 | <a name="module_tags"></a> [tags](#module\_tags) | libre-devops/tags/aws | ~> 6.0 |
-| <a name="module_vpc"></a> [vpc](#module\_vpc) | libre-devops/vpc/aws | ~> 6.0 |
+| <a name="module_vpc"></a> [vpc](#module\_vpc) | libre-devops/vpc/aws | ~> 6.2 |
 | <a name="module_vpc_endpoint"></a> [vpc\_endpoint](#module\_vpc\_endpoint) | ../../ | n/a |
 
 ## Resources

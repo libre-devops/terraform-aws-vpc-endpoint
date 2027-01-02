@@ -68,7 +68,7 @@ A service that two of them need is made once. An endpoint of a preset is named `
 For any other service or setting, add an entry to `vpc_endpoints` beside it.
 
 - **The endpoint for `s3`** is a gateway endpoint, so it works through route tables: give the ones of the
-  subnets in `route_table_ids`. A route table takes
+  subnets in `route_table_ids`. They [come from a module of their own](#gateway-endpoints). A route table takes
   [one route to Amazon S3](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html), so
   for a VPC that has an endpoint for it already, set `create_gateway_endpoints = false` instead.
 - **Image layers** come from [a bucket of Amazon ECR's own](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html#ecr-minimum-s3-perms),
@@ -172,6 +172,12 @@ which cuts that subnet off for a moment.
 `vpc_endpoint_type = "Gateway"` with `route_table_ids` is for S3 and DynamoDB. Leaving `route_table_ids` out
 leaves the endpoint's route tables alone, and `[]` takes them all off.
 
+The endpoint writes its route into each of them. A route table is made with
+[terraform-aws-route-table](https://github.com/libre-devops/terraform-aws-route-table), and its
+`subnet_associations` puts the subnets on it, as in [`examples/complete`](./examples/complete). Do not give the
+endpoint the main route table of the VPC: terraform-aws-vpc keeps that one empty, for the subnets that are to
+reach nothing.
+
 ### Quotas and cost
 
 An interface endpoint is [billed by the hour in each Availability Zone, and for each GB](https://aws.amazon.com/privatelink/pricing/)
@@ -196,7 +202,8 @@ Region. Both can be raised.
 
 ### Not in this module
 
-- The VPC and the security groups: [terraform-aws-vpc](https://github.com/libre-devops/terraform-aws-vpc) and
+- The VPC, its route tables and the security groups: [terraform-aws-vpc](https://github.com/libre-devops/terraform-aws-vpc),
+  [terraform-aws-route-table](https://github.com/libre-devops/terraform-aws-route-table) and
   [terraform-aws-security-group](https://github.com/libre-devops/terraform-aws-security-group).
 - An endpoint service of your own, and accepting connections to it.
 - Notifications about the state of an endpoint.
@@ -228,7 +235,7 @@ module "vpc_endpoint" {
   presets = {
     workloads = {
       vpc_id             = module.vpc.ids[local.vpc_name]
-      subnet_ids         = module.vpc.subnet_ids_by_route_table["${local.vpc_name}/private"]
+      subnet_ids         = module.vpc.subnet_ids_by_vpc[local.vpc_name]
       security_group_ids = [module.security_group.ids[local.group_name]]
       services           = ["session-manager", "secrets-manager"]
     }
@@ -243,7 +250,7 @@ Single endpoints, in the same call or in one of their own:
     for service in ["sqs", "sns"] : "vpce-ldo-euw2-prd-${service}" => {
       vpc_id             = module.vpc.ids[local.vpc_name]
       service            = service
-      subnet_ids         = module.vpc.subnet_ids_by_route_table["${local.vpc_name}/private"]
+      subnet_ids         = module.vpc.subnet_ids_by_vpc[local.vpc_name]
       security_group_ids = [module.security_group.ids[local.group_name]]
     }
   }

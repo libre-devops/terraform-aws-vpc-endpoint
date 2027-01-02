@@ -38,8 +38,8 @@ of the rest only the documents and parameters that AWS publishes. The other two 
 which lets this account's identities through.
 
 The preset `tasks` is what a Fargate task needs to pull its image from Amazon ECR and write its log:
-`ecr.api`, `ecr.dkr`, `logs` and the gateway endpoint for `s3`, which takes the route table. Three security
-groups show how narrow the path can be:
+`ecr.api`, `ecr.dkr`, `logs` and the gateway endpoint for `s3`, which writes its route into the route table of
+the subnets. Three security groups show how narrow the path can be:
 
 | Security group | In | Out |
 |----------------|----|-----|

@@ -37,7 +37,7 @@ module "tags" {
 # One private subnet with no way out: no internet gateway and no NAT gateway.
 module "vpc" {
   source  = "libre-devops/vpc/aws"
-  version = "~> 6.0"
+  version = "~> 6.2"
 
   region = local.region
   tags   = module.tags.tags

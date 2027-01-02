@@ -27,8 +27,8 @@ and a security group that lets HTTPS out to the VPC.
 The environment comes from the Terraform workspace (`terraform.workspace`), not a variable. Run it with
 `just e2e easy`, which applies the stack then always destroys it.
 
-For a container as well, add `"ecs-fargate"` to `services` and the route table to `route_table_ids`, as
-[`examples/complete`](../complete) does.
+For a container as well, add `"ecs-fargate"` to `services` and a route table for its S3 endpoint, as
+[`examples/complete`](../complete) does. The subnet here is on the main route table of the VPC, which is empty.
 
 The plan warns that the endpoints have one subnet, which is enough for a test VPC.
 
@@ -77,7 +77,7 @@ module "tags" {
 # One private subnet with no way out: no internet gateway and no NAT gateway.
 module "vpc" {
   source  = "libre-devops/vpc/aws"
-  version = "~> 6.0"
+  version = "~> 6.2"
 
   region = local.region
   tags   = module.tags.tags
@@ -151,7 +151,7 @@ module "vpc_endpoint" {
 | ---- | ------ | ------- |
 | <a name="module_security_group"></a> [security\_group](#module\_security\_group) | libre-devops/security-group/aws | ~> 6.0 |
 | <a name="module_tags"></a> [tags](#module\_tags) | libre-devops/tags/aws | ~> 6.0 |
-| <a name="module_vpc"></a> [vpc](#module\_vpc) | libre-devops/vpc/aws | ~> 6.0 |
+| <a name="module_vpc"></a> [vpc](#module\_vpc) | libre-devops/vpc/aws | ~> 6.2 |
 | <a name="module_vpc_endpoint"></a> [vpc\_endpoint](#module\_vpc\_endpoint) | ../../ | n/a |
 
 ## Resources

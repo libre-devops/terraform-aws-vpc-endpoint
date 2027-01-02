@@ -19,7 +19,7 @@ locals {
 
 module "vpc" {
   source  = "libre-devops/vpc/aws"
-  version = "~> 6.0"
+  version = "~> 6.2"
 
   vpcs = {
     (local.vpc_name) = {
