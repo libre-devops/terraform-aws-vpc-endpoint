@@ -70,8 +70,7 @@ For any other service or setting, add an entry to `vpc_endpoints` beside it.
 - **The endpoint for `s3`** is a gateway endpoint, so it works through route tables: give the ones of the
   subnets in `route_table_ids`. A route table takes
   [one route to Amazon S3](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html), so
-  for a VPC that has an endpoint for it already, such as one from terraform-aws-vpc, set
-  `create_gateway_endpoints = false` instead.
+  for a VPC that has an endpoint for it already, set `create_gateway_endpoints = false` instead.
 - **Image layers** come from [a bucket of Amazon ECR's own](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html#ecr-minimum-s3-perms),
   through an address that [ECR signs](https://github.com/aws-samples/data-perimeter-policy-examples/blob/main/service_owned_resources.md),
   so neither `account` nor `organization` covers them. The policy of this endpoint has a statement for that
@@ -170,9 +169,8 @@ which cuts that subnet off for a moment.
 
 ### Gateway endpoints
 
-`vpc_endpoint_type = "Gateway"` with `route_table_ids` is for S3 and DynamoDB in a VPC made elsewhere.
-terraform-aws-vpc makes them for its own route tables. Leaving `route_table_ids` out leaves the endpoint's
-route tables alone, and `[]` takes them all off.
+`vpc_endpoint_type = "Gateway"` with `route_table_ids` is for S3 and DynamoDB. Leaving `route_table_ids` out
+leaves the endpoint's route tables alone, and `[]` takes them all off.
 
 ### Quotas and cost
 
@@ -209,7 +207,7 @@ Region. Both can be raised.
 |-------|-----|-------|
 | Private endpoint | Interface endpoint (AWS PrivateLink) | An Azure private endpoint leads to [one resource](https://learn.microsoft.com/azure/private-link/private-link-overview), and an interface endpoint to a whole service in a Region. |
 | Private DNS zone (`privatelink.*`) and its zone group | Private DNS on the endpoint | `private_dns_enabled`. AWS keeps the zone. |
-| Service endpoint and service endpoint policy | Gateway endpoint and its policy | Amazon S3 and DynamoDB only. [terraform-aws-vpc](https://github.com/libre-devops/terraform-aws-vpc) makes them for its own route tables. |
+| Service endpoint and service endpoint policy | Gateway endpoint and its policy | Amazon S3 and DynamoDB only. |
 | Private Link service | Endpoint service | Not in this module. |
 | Network security group, with network policies on for the private endpoint subnet | Security groups on the endpoint's network interfaces | `security_group_ids`. The group is a resource of its own in both: [terraform-aws-security-group](https://github.com/libre-devops/terraform-aws-security-group). |
 | None | Endpoint policy | Azure has no policy on a private endpoint. |

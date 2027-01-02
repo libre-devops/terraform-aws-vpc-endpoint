@@ -47,8 +47,6 @@ groups show how narrow the path can be:
 | `...-tasks-endpoints`, on the endpoints of the preset | 443 from `...-tasks` | Nothing |
 | `...-tasks`, for the tasks | Nothing | 443 to `...-tasks-endpoints`, and to the addresses of Amazon S3 |
 
-The plan warns that the VPC has no flow log, which a test VPC can do without.
-
 [![Terraform Registry](https://img.shields.io/badge/registry-libre--devops-7B42BC?logo=terraform&logoColor=white)](https://registry.terraform.io/namespaces/libre-devops)
 
 <!-- BEGIN_TF_DOCS -->

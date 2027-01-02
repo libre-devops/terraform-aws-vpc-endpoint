@@ -23,8 +23,7 @@ subnet. The VPC and the security group are there to put it in and to let HTTPS r
 comes from the Terraform workspace (`terraform.workspace`), not a variable. Run it with
 `just e2e minimal`, which applies the stack then always destroys it.
 
-The plan warns that the endpoint has one subnet, which one of your own should not, and that the VPC has no
-flow log, which a test VPC can do without.
+The plan warns that the endpoint has one subnet, which one of your own should not.
 
 [![Terraform Registry](https://img.shields.io/badge/registry-libre--devops-7B42BC?logo=terraform&logoColor=white)](https://registry.terraform.io/namespaces/libre-devops)
 

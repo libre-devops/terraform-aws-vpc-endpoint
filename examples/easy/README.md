@@ -30,8 +30,7 @@ The environment comes from the Terraform workspace (`terraform.workspace`), not 
 For a container as well, add `"ecs-fargate"` to `services` and the route table to `route_table_ids`, as
 [`examples/complete`](../complete) does.
 
-The plan warns that the endpoints have one subnet, and that the VPC has no flow log. A test VPC can do
-without both.
+The plan warns that the endpoints have one subnet, which is enough for a test VPC.
 
 [![Terraform Registry](https://img.shields.io/badge/registry-libre--devops-7B42BC?logo=terraform&logoColor=white)](https://registry.terraform.io/namespaces/libre-devops)
 
