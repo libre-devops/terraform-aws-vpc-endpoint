@@ -655,6 +655,16 @@ run "references_known_only_after_apply" {
     condition     = output.vpc_endpoints["vpce-ldo-euw2-tst-s3"].route_table_ids == toset(["rtb-0123456789abcdef0"])
     error_message = "A gateway endpoint should take a route table made in the same run."
   }
+
+  assert {
+    condition     = output.vpc_endpoints["workloads/ecr.api"].security_group_ids == toset(["sg-0123456789abcdef0"]) && output.vpc_endpoints["workloads/ecr.api"].subnet_ids == toset(["subnet-0123456789abcdef0"]) && output.vpc_endpoints["workloads/s3"].route_table_ids == toset(["rtb-0123456789abcdef0"])
+    error_message = "A preset should take subnets, a security group and a route table made in the same run."
+  }
+
+  assert {
+    condition     = output.preset_endpoint_counts == { workloads = { interface = 3, gateway = 1, billed = 6 } }
+    error_message = "The endpoints of a preset should be counted whatever is known."
+  }
 }
 
 run "warns_when_there_are_no_endpoints" {

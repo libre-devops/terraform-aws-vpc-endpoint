@@ -15,12 +15,14 @@
 # Complete example
 
 **Billed while it exists:** each endpoint is charged
-[by the hour for each subnet it is in](https://aws.amazon.com/privatelink/pricing/), which is three
-endpoints in two subnets here. Nothing else in it is.
+[by the hour for each subnet it is in](https://aws.amazon.com/privatelink/pricing/), which is six
+interface endpoints in two subnets here. Nothing else in it is.
 
-What Session Manager needs to reach an instance in a VPC with no internet gateway and no NAT gateway. The
+A VPC with no internet gateway and no NAT gateway, with single endpoints and a preset beside them. The
 environment comes from the Terraform workspace (`terraform.workspace`), not a variable. Run it with
 `just e2e complete`, which applies the stack then always destroys it.
+
+The single endpoints are what Session Manager needs to reach an instance, each with settings of its own:
 
 | Endpoint | Needed for |
 |----------|------------|
@@ -34,6 +36,16 @@ Some options of Session Manager take [more endpoints](https://docs.aws.amazon.co
 The `ssm` endpoint has a policy of its own. This account's identities reach this account's resources, and
 of the rest only the documents and parameters that AWS publishes. The other two have the module's default,
 which lets this account's identities through.
+
+The preset `tasks` is what a Fargate task needs to pull its image from Amazon ECR and write its log:
+`ecr.api`, `ecr.dkr`, `logs` and the gateway endpoint for `s3`, which takes the route table. Three security
+groups show how narrow the path can be:
+
+| Security group | In | Out |
+|----------------|----|-----|
+| `...-endpoints`, on the single endpoints | 443 from the VPC's range | Nothing |
+| `...-tasks-endpoints`, on the endpoints of the preset | 443 from `...-tasks` | Nothing |
+| `...-tasks`, for the tasks | Nothing | 443 to `...-tasks-endpoints`, and to the addresses of Amazon S3 |
 
 The plan warns that the VPC has no flow log, which a test VPC can do without.
 
@@ -57,13 +69,23 @@ data "aws_availability_zones" "available" {
   }
 }
 
+# The addresses of Amazon S3 in the Region, which a route to a gateway endpoint leads to.
+data "aws_ec2_managed_prefix_list" "s3" {
+  region = local.region
+  name   = "com.amazonaws.${local.region}.s3"
+}
+
 locals {
   region = lookup(var.regions, var.loc, "eu-west-2")
 
-  vpc_name = "vpc-${var.short}-${var.loc}-${terraform.workspace}-001"
+  vpc_name = "vpc-${var.short}-${var.loc}-${terraform.workspace}-002"
 
   # AWS refuses a name that begins sg-, so this one begins secgrp-.
   group_name = "secgrp-${var.short}-${var.loc}-${terraform.workspace}-endpoints"
+
+  # The tasks that may use the endpoints of the preset, and the group of those endpoints.
+  tasks_group_name          = "secgrp-${var.short}-${var.loc}-${terraform.workspace}-tasks"
+  tasks_endpoint_group_name = "secgrp-${var.short}-${var.loc}-${terraform.workspace}-tasks-endpoints"
 
   # What every endpoint here has in common.
   endpoint = {
@@ -160,10 +182,32 @@ module "security_group" {
         https = { cidr_ipv4 = module.vpc.cidr_blocks[local.vpc_name], port = 443, description = "HTTPS from the VPC" }
       }
     }
+
+    # Narrower than the VPC: only what is in the group of the tasks gets to these endpoints.
+    (local.tasks_endpoint_group_name) = {
+      vpc_id      = module.vpc.ids[local.vpc_name]
+      description = "HTTPS to the VPC endpoints of the tasks"
+
+      ingress = {
+        https = { security_group = local.tasks_group_name, port = 443, description = "HTTPS from the tasks" }
+      }
+    }
+
+    # What a task takes: HTTPS out to its endpoints, and to Amazon S3 through the gateway endpoint.
+    (local.tasks_group_name) = {
+      vpc_id      = module.vpc.ids[local.vpc_name]
+      description = "Tasks with no way to the internet"
+
+      egress = {
+        endpoints = { security_group = local.tasks_endpoint_group_name, port = 443, description = "HTTPS to the VPC endpoints" }
+        s3        = { prefix_list_id = data.aws_ec2_managed_prefix_list.s3.id, port = 443, description = "HTTPS to Amazon S3, for the layers of an image" }
+      }
+    }
   }
 }
 
-# Complete call: what Session Manager needs to reach an instance in a VPC with no way out.
+# Complete call: single endpoints with settings of their own, which are what Session Manager needs to reach
+# an instance in a VPC with no way out, and beside them a preset for the tasks.
 module "vpc_endpoint" {
   source = "../../"
 
@@ -172,13 +216,13 @@ module "vpc_endpoint" {
 
   vpc_endpoints = {
     # The Systems Manager API, with a policy of its own.
-    "vpce-${var.short}-${var.loc}-${terraform.workspace}-ssm" = merge(local.endpoint, {
+    "vpce-${var.short}-${var.loc}-${terraform.workspace}-002-ssm" = merge(local.endpoint, {
       service = "ssm"
       policy  = local.ssm_policy
     })
 
     # The channel a session runs through.
-    "vpce-${var.short}-${var.loc}-${terraform.workspace}-ssmmessages" = merge(local.endpoint, {
+    "vpce-${var.short}-${var.loc}-${terraform.workspace}-002-ssmmessages" = merge(local.endpoint, {
       service         = "ssmmessages"
       ip_address_type = "ipv4"
       dns_options     = { dns_record_ip_type = "ipv4" }
@@ -187,10 +231,22 @@ module "vpc_endpoint" {
 
     # Only for SSM Agent older than 3.3.40.0. Newer ones use ssmmessages for this too, so leave it out
     # when every instance has one.
-    "vpce-${var.short}-${var.loc}-${terraform.workspace}-ec2messages" = merge(local.endpoint, {
+    "vpce-${var.short}-${var.loc}-${terraform.workspace}-002-ec2messages" = merge(local.endpoint, {
       service  = "ec2messages"
       timeouts = { create = "15m" }
     })
+  }
+
+  # What a Fargate task needs to pull its image from Amazon ECR and write its log.
+  presets = {
+    tasks = {
+      vpc_id             = module.vpc.ids[local.vpc_name]
+      subnet_ids         = local.endpoint.subnet_ids
+      security_group_ids = [module.security_group.ids[local.tasks_endpoint_group_name]]
+      services           = ["ecs-fargate"]
+      route_table_ids    = [module.vpc.route_table_ids["${local.vpc_name}/private"]]
+      tags               = { Purpose = "Tasks" }
+    }
   }
 }
 ```
@@ -223,6 +279,7 @@ module "vpc_endpoint" {
 | ---- | ---- |
 | [aws_availability_zones.available](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/availability_zones) | data source |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
+| [aws_ec2_managed_prefix_list.s3](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ec2_managed_prefix_list) | data source |
 | [aws_partition.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/partition) | data source |
 
 ## Inputs
@@ -243,5 +300,8 @@ module "vpc_endpoint" {
 | <a name="output_dns_names"></a> [dns\_names](#output\_dns\_names) | Map of endpoint name to its regional DNS name. |
 | <a name="output_ids"></a> [ids](#output\_ids) | Map of endpoint name to id. |
 | <a name="output_network_interface_ids"></a> [network\_interface\_ids](#output\_network\_interface\_ids) | Map of endpoint name to the ids of its network interfaces, one for each subnet. |
+| <a name="output_prefix_list_ids"></a> [prefix\_list\_ids](#output\_prefix\_list\_ids) | Map of gateway endpoint name to the id of its prefix list. |
+| <a name="output_preset_endpoint_counts"></a> [preset\_endpoint\_counts](#output\_preset\_endpoint\_counts) | Map of preset label to how many endpoints it makes, and how many of the hourly price they are billed. |
+| <a name="output_security_group_ids"></a> [security\_group\_ids](#output\_security\_group\_ids) | Map of security group name to id. The one that ends in tasks is for the tasks. |
 | <a name="output_service_names"></a> [service\_names](#output\_service\_names) | Map of endpoint name to the full name of its service. |
 <!-- END_TF_DOCS -->

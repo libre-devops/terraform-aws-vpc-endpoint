@@ -4,15 +4,15 @@
 # The module does nothing without at least one endpoint.
 check "has_vpc_endpoints" {
   assert {
-    condition     = length(var.vpc_endpoints) > 0
-    error_message = "No vpc_endpoints were supplied, so this module creates nothing."
+    condition     = length(var.vpc_endpoints) + length(var.presets) > 0
+    error_message = "No vpc_endpoints and no presets were supplied, so this module creates nothing."
   }
 }
 
 # Without a policy the endpoint is a way out for data with somebody else's keys.
 check "endpoints_have_policies" {
   assert {
-    condition     = alltrue([for endpoint in values(var.vpc_endpoints) : endpoint.policy_scope != "full_access" || endpoint.policy != null])
+    condition     = alltrue([for endpoint in values(local.vpc_endpoints) : endpoint.policy_scope != "full_access" || endpoint.policy != null])
     error_message = "An endpoint has policy_scope = \"full_access\" and no policy of its own, so credentials of any AWS account get through it. Use account or organization, or give it a policy."
   }
 }
@@ -20,7 +20,7 @@ check "endpoints_have_policies" {
 # The service takes no policy, so what was written is nowhere in force.
 check "own_policies_are_sent" {
   assert {
-    condition     = alltrue([for name, endpoint in var.vpc_endpoints : local.policy_supported[name] ? true : endpoint.policy == null])
+    condition     = alltrue([for name, endpoint in local.vpc_endpoints : local.policy_supported[name] ? true : endpoint.policy == null])
     error_message = "An endpoint has a policy of its own, but its service takes none, so the policy was not sent and everything gets through. Restrict it with security_group_ids and IAM policies instead."
   }
 }

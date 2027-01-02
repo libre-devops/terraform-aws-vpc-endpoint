@@ -14,7 +14,7 @@
 
 # Terraform AWS VPC Endpoint
 
-VPC endpoints keyed by name: the private way to an AWS service, on its normal name, for this account's credentials only.
+VPC endpoints: the private way to an AWS service, on its normal name, for this account's credentials only. One by name, or all that a workload needs as one entry.
 
 [![CI](https://github.com/libre-devops/terraform-aws-vpc-endpoint/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/terraform-aws-vpc-endpoint/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/libre-devops/terraform-aws-vpc-endpoint?sort=semver&label=release)](https://github.com/libre-devops/terraform-aws-vpc-endpoint/releases/latest)
@@ -28,7 +28,8 @@ VPC endpoints keyed by name: the private way to an AWS service, on its normal na
 An interface endpoint is a network interface in your own subnet that leads to an AWS service through
 [AWS PrivateLink](https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html), so a
 subnet with no way out can still call the service. The key of the `vpc_endpoints` map is the endpoint's
-name, which becomes its `Name` tag. Each endpoint takes its `vpc_id` and one service.
+name, which becomes its `Name` tag. Each endpoint takes its `vpc_id` and one service. An entry of
+[`presets`](#presets) is every endpoint that a workload with no way to the internet needs.
 
 | Setting | Default | Why |
 |---------|---------|-----|
@@ -43,7 +44,43 @@ credentials through, has one subnet only, or has private DNS off for an AWS serv
 
 The outputs are maps keyed by endpoint name: `ids`, `arns`, `states`, `service_names`, `dns_names` (the
 regional name), `dns_entries` (every name), `network_interface_ids`, `prefix_list_ids` and `policies`.
-`vpc_endpoints` holds the full resources.
+`vpc_endpoints` holds the full resources. `preset_endpoint_counts` is keyed by preset.
+
+### Presets
+
+`presets` is a map by a label of your own. An entry takes `vpc_id`, `subnet_ids`, one list of
+`security_group_ids` for the whole set, and `services`, which is a list of these names:
+
+| Name | Endpoints | For |
+|------|-----------|-----|
+| `session-manager` | [`ssm`, `ssmmessages`](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html) | An instance that Session Manager reaches. |
+| `ecs-fargate` | [`ecr.api`, `ecr.dkr`, the gateway endpoint for `s3`](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html) and [`logs`](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/vpc-endpoints.html) | A Fargate task that pulls its image from Amazon ECR and writes its log. |
+| `ecs-exec` | [`ssmmessages`](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-exec.html) | A command in a running container. |
+| `secrets-manager` | [`secretsmanager`](https://docs.aws.amazon.com/secretsmanager/latest/userguide/vpc-endpoint-overview.html) | Secrets. |
+| `ssm-parameters` | [`ssm`](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html) | Parameter Store. |
+| `kms` | [`kms`](https://docs.aws.amazon.com/kms/latest/developerguide/vpce-create-endpoint.html) | Keys of your own, also for encrypted parameters, sessions and ECS Exec. |
+| `sts` | [`sts`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sts_vpc_endpoint_create.html) | Assuming a role, through the Regional address of STS. |
+| `lambda-invoke` | [`lambda`](https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-endpoints.html) | Invoking functions. |
+| `cloudwatch-logs` | [`logs`](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/cloudwatch-logs-and-interface-VPC.html) | Writing logs. |
+
+A service that two of them need is made once. An endpoint of a preset is named `<label>/<service>`, such as
+`workloads/ecr.api`, in its `Name` tag and in every output. The defaults are those of a single endpoint.
+For any other service or setting, add an entry to `vpc_endpoints` beside it.
+
+- **The endpoint for `s3`** is a gateway endpoint, so it works through route tables: give the ones of the
+  subnets in `route_table_ids`. A route table takes
+  [one route to Amazon S3](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html), so
+  for a VPC that has an endpoint for it already, such as one from terraform-aws-vpc, set
+  `create_gateway_endpoints = false` instead.
+- **Image layers** come from [a bucket of Amazon ECR's own](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html#ecr-minimum-s3-perms),
+  through an address that [ECR signs](https://github.com/aws-samples/data-perimeter-policy-examples/blob/main/service_owned_resources.md),
+  so neither `account` nor `organization` covers them. The policy of this endpoint has a statement for that
+  bucket as well. A policy of your own needs one too, in `policies = { s3 = ... }` or on the endpoint the VPC
+  has already.
+- **The first pull of an image that a pull through cache rule fetches** [needs a way to the internet](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html),
+  and so does an image from another registry.
+- **SSM Agent older than 3.3.40.0** needs [`ec2messages`](https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-setting-up-messageAPIs.html)
+  too, in a Region launched before 2024.
 
 ### Naming the service
 
@@ -114,8 +151,18 @@ and the service is not in both, and in AWS GovCloud (US), where the lookup retur
 
 An endpoint has one network interface in each subnet, and takes
 [one subnet for each Availability Zone](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html).
-Two zones keep it going when one is lost. The security group has to let in TCP 443 from whatever calls the
-service, and the caller's own group has to let it out.
+Two zones keep it going when one is lost.
+
+The security group is a resource of its own, made with
+[terraform-aws-security-group](https://github.com/libre-devops/terraform-aws-security-group) and given by id.
+It has to let in TCP 443 from whatever calls the service, which is the range of the VPC or, narrower, the
+security group of the workload. It needs no rule out:
+[a service opens no connection through its endpoint](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html),
+and [the answer to a request that was let in is let out](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html).
+
+The caller's own group has to let TCP 443 out to the endpoints, and for a gateway endpoint to
+[the prefix list of the service](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html).
+`prefix_list_ids` has its id. [`examples/complete`](./examples/complete) has the groups of both sides.
 
 `subnet_configuration` in place of `subnet_ids` gives the endpoint an address of your own in each subnet.
 Changing one [replaces the network interface](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_SubnetConfiguration.html),
@@ -132,6 +179,19 @@ route tables alone, and `[]` takes them all off.
 An interface endpoint is [billed by the hour in each Availability Zone, and for each GB](https://aws.amazon.com/privatelink/pricing/)
 that goes through it, from the moment it exists. A started hour counts as a whole one.
 [Gateway endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html) have no charge.
+
+The price in Europe (London) was $0.011 an hour for each endpoint in each zone in December 2026, and $0.01 for
+each GB. In one zone, and for a month of 730 hours:
+
+| Preset | Interface endpoints | An hour | A month |
+|--------|---------------------|---------|---------|
+| `session-manager` | 2 | $0.022 | $16.06 |
+| `ecs-fargate` | 3 | $0.033 | $24.09 |
+| Each of the others | 1 | $0.011 | $8.03 |
+
+A second zone doubles it. `preset_endpoint_counts` has the numbers for each entry: `interface`, `gateway`, and
+`billed`, which is the interface endpoints times the subnets.
+
 The [default quotas](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-limits-endpoints.html) are 50
 interface and Gateway Load Balancer endpoints in a VPC, counted together, and 20 gateway endpoints in a
 Region. Both can be raised.
@@ -151,40 +211,56 @@ Region. Both can be raised.
 | Private DNS zone (`privatelink.*`) and its zone group | Private DNS on the endpoint | `private_dns_enabled`. AWS keeps the zone. |
 | Service endpoint and service endpoint policy | Gateway endpoint and its policy | Amazon S3 and DynamoDB only. [terraform-aws-vpc](https://github.com/libre-devops/terraform-aws-vpc) makes them for its own route tables. |
 | Private Link service | Endpoint service | Not in this module. |
-| Network policies on the private endpoint subnet (NSG) | Security groups on the endpoint's network interfaces | `security_group_ids`. |
+| Network security group, with network policies on for the private endpoint subnet | Security groups on the endpoint's network interfaces | `security_group_ids`. The group is a resource of its own in both: [terraform-aws-security-group](https://github.com/libre-devops/terraform-aws-security-group). |
 | None | Endpoint policy | Azure has no policy on a private endpoint. |
 
 Libre DevOps Azure module: [terraform-azurerm-private-endpoint](https://github.com/libre-devops/terraform-azurerm-private-endpoint).
 
 ## Usage
 
+What a workload needs with no way to the internet, as one entry:
+
 ```hcl
 module "vpc_endpoint" {
   source  = "libre-devops/vpc-endpoint/aws"
-  version = "~> 6.0"
+  version = "~> 6.1"
 
   tags = module.tags.tags
 
+  presets = {
+    workloads = {
+      vpc_id             = module.vpc.ids[local.vpc_name]
+      subnet_ids         = module.vpc.subnet_ids_by_route_table["${local.vpc_name}/private"]
+      security_group_ids = [module.security_group.ids[local.group_name]]
+      services           = ["session-manager", "secrets-manager"]
+    }
+  }
+}
+```
+
+Single endpoints, in the same call or in one of their own:
+
+```hcl
   vpc_endpoints = {
-    for service in ["ssm", "ssmmessages", "logs"] : "vpce-ldo-euw2-prd-${service}" => {
+    for service in ["sqs", "sns"] : "vpce-ldo-euw2-prd-${service}" => {
       vpc_id             = module.vpc.ids[local.vpc_name]
       service            = service
       subnet_ids         = module.vpc.subnet_ids_by_route_table["${local.vpc_name}/private"]
       security_group_ids = [module.security_group.ids[local.group_name]]
     }
   }
-}
 ```
 
-`module.vpc_endpoint.ids["vpce-ldo-euw2-prd-ssm"]` is what `aws:SourceVpce` takes in a resource's policy.
+`module.vpc_endpoint.ids["workloads/ssm"]` is what `aws:SourceVpce` takes in a resource's policy.
 
 ## Examples
 
+- [`examples/easy`](./examples/easy) - what Session Manager needs in a VPC with no way out, as one preset.
 - [`examples/minimal`](./examples/minimal) - one endpoint in one subnet.
-- [`examples/complete`](./examples/complete) - what Session Manager needs in a VPC with no way out, in two
-  zones, one endpoint with a policy of its own.
+- [`examples/complete`](./examples/complete) - single endpoints with settings of their own, one with its own
+  policy, beside a preset for Fargate tasks whose endpoints only the tasks reach, in two zones.
 
-Both are billed by the hour for each endpoint in each subnet while they exist.
+They are billed by the hour for each interface endpoint in each subnet while they exist.
 
 ## Terraform policy
 
@@ -218,7 +294,7 @@ PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSSc
 `just apply`, `just destroy`, `just e2e`, `just test`, `just policy` (the Terraform policies and
 their tests; needs tfpolicy), and `just docs` (the plan/apply/destroy
 recipes mirror the action; `just e2e` applies an example then always destroys it, defaulting to
-`minimal`, so nothing is left running). Releasing is also `just`:
+`easy`, so nothing is left running). Releasing is also `just`:
 `just increment-release [patch|minor|major]` bumps, tags, and publishes a GitHub release, and the
 Terraform Registry picks up the tag.
 

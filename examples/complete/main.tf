@@ -12,13 +12,23 @@ data "aws_availability_zones" "available" {
   }
 }
 
+# The addresses of Amazon S3 in the Region, which a route to a gateway endpoint leads to.
+data "aws_ec2_managed_prefix_list" "s3" {
+  region = local.region
+  name   = "com.amazonaws.${local.region}.s3"
+}
+
 locals {
   region = lookup(var.regions, var.loc, "eu-west-2")
 
-  vpc_name = "vpc-${var.short}-${var.loc}-${terraform.workspace}-001"
+  vpc_name = "vpc-${var.short}-${var.loc}-${terraform.workspace}-002"
 
   # AWS refuses a name that begins sg-, so this one begins secgrp-.
   group_name = "secgrp-${var.short}-${var.loc}-${terraform.workspace}-endpoints"
+
+  # The tasks that may use the endpoints of the preset, and the group of those endpoints.
+  tasks_group_name          = "secgrp-${var.short}-${var.loc}-${terraform.workspace}-tasks"
+  tasks_endpoint_group_name = "secgrp-${var.short}-${var.loc}-${terraform.workspace}-tasks-endpoints"
 
   # What every endpoint here has in common.
   endpoint = {
@@ -115,10 +125,32 @@ module "security_group" {
         https = { cidr_ipv4 = module.vpc.cidr_blocks[local.vpc_name], port = 443, description = "HTTPS from the VPC" }
       }
     }
+
+    # Narrower than the VPC: only what is in the group of the tasks gets to these endpoints.
+    (local.tasks_endpoint_group_name) = {
+      vpc_id      = module.vpc.ids[local.vpc_name]
+      description = "HTTPS to the VPC endpoints of the tasks"
+
+      ingress = {
+        https = { security_group = local.tasks_group_name, port = 443, description = "HTTPS from the tasks" }
+      }
+    }
+
+    # What a task takes: HTTPS out to its endpoints, and to Amazon S3 through the gateway endpoint.
+    (local.tasks_group_name) = {
+      vpc_id      = module.vpc.ids[local.vpc_name]
+      description = "Tasks with no way to the internet"
+
+      egress = {
+        endpoints = { security_group = local.tasks_endpoint_group_name, port = 443, description = "HTTPS to the VPC endpoints" }
+        s3        = { prefix_list_id = data.aws_ec2_managed_prefix_list.s3.id, port = 443, description = "HTTPS to Amazon S3, for the layers of an image" }
+      }
+    }
   }
 }
 
-# Complete call: what Session Manager needs to reach an instance in a VPC with no way out.
+# Complete call: single endpoints with settings of their own, which are what Session Manager needs to reach
+# an instance in a VPC with no way out, and beside them a preset for the tasks.
 module "vpc_endpoint" {
   source = "../../"
 
@@ -127,13 +159,13 @@ module "vpc_endpoint" {
 
   vpc_endpoints = {
     # The Systems Manager API, with a policy of its own.
-    "vpce-${var.short}-${var.loc}-${terraform.workspace}-ssm" = merge(local.endpoint, {
+    "vpce-${var.short}-${var.loc}-${terraform.workspace}-002-ssm" = merge(local.endpoint, {
       service = "ssm"
       policy  = local.ssm_policy
     })
 
     # The channel a session runs through.
-    "vpce-${var.short}-${var.loc}-${terraform.workspace}-ssmmessages" = merge(local.endpoint, {
+    "vpce-${var.short}-${var.loc}-${terraform.workspace}-002-ssmmessages" = merge(local.endpoint, {
       service         = "ssmmessages"
       ip_address_type = "ipv4"
       dns_options     = { dns_record_ip_type = "ipv4" }
@@ -142,9 +174,21 @@ module "vpc_endpoint" {
 
     # Only for SSM Agent older than 3.3.40.0. Newer ones use ssmmessages for this too, so leave it out
     # when every instance has one.
-    "vpce-${var.short}-${var.loc}-${terraform.workspace}-ec2messages" = merge(local.endpoint, {
+    "vpce-${var.short}-${var.loc}-${terraform.workspace}-002-ec2messages" = merge(local.endpoint, {
       service  = "ec2messages"
       timeouts = { create = "15m" }
     })
+  }
+
+  # What a Fargate task needs to pull its image from Amazon ECR and write its log.
+  presets = {
+    tasks = {
+      vpc_id             = module.vpc.ids[local.vpc_name]
+      subnet_ids         = local.endpoint.subnet_ids
+      security_group_ids = [module.security_group.ids[local.tasks_endpoint_group_name]]
+      services           = ["ecs-fargate"]
+      route_table_ids    = [module.vpc.route_table_ids["${local.vpc_name}/private"]]
+      tags               = { Purpose = "Tasks" }
+    }
   }
 }

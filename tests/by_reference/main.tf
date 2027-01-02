@@ -61,6 +61,16 @@ module "vpc_endpoint" {
       route_table_ids   = [aws_route_table.this.id]
     }
   }
+
+  presets = {
+    workloads = {
+      vpc_id             = aws_vpc.this.id
+      subnet_ids         = [for subnet in values(aws_subnet.this) : subnet.id]
+      security_group_ids = [aws_security_group.this.id]
+      services           = ["ecs-fargate"]
+      route_table_ids    = [aws_route_table.this.id]
+    }
+  }
 }
 
 output "ids" {
@@ -71,6 +81,11 @@ output "ids" {
 output "policies" {
   description = "The module's policies output."
   value       = module.vpc_endpoint.policies
+}
+
+output "preset_endpoint_counts" {
+  description = "The module's preset_endpoint_counts output."
+  value       = module.vpc_endpoint.preset_endpoint_counts
 }
 
 output "vpc_endpoints" {

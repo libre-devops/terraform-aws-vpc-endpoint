@@ -1,5 +1,5 @@
 output "arns" {
-  description = "Map of endpoint name to ARN."
+  description = "Map of endpoint name to ARN. Here and in every other output an endpoint of a preset is named `<label>/<service>`."
   value       = { for name, endpoint in aws_vpc_endpoint.this : name => endpoint.arn }
 }
 
@@ -29,8 +29,19 @@ output "policies" {
 }
 
 output "prefix_list_ids" {
-  description = "Map of gateway endpoint name to the id of its prefix list, for a security group rule that lets traffic out to the service."
+  description = "Map of gateway endpoint name to the id of its prefix list, for a security group rule that lets traffic out to the service, such as prefix_list_ids[\"workloads/s3\"]."
   value       = { for name, endpoint in aws_vpc_endpoint.this : name => endpoint.prefix_list_id if local.vpc_endpoints[name].vpc_endpoint_type == "Gateway" }
+}
+
+output "preset_endpoint_counts" {
+  description = "Map of preset label to how many endpoints it makes: interface, gateway, and billed, which is interface times the subnets and what the hourly price of an interface endpoint is multiplied by."
+  value = {
+    for label, services in local.services_by_preset : label => {
+      interface = length(services.Interface)
+      gateway   = length(services.Gateway)
+      billed    = length(services.Interface) * length(var.presets[label].subnet_ids)
+    }
+  }
 }
 
 output "service_names" {

@@ -15,12 +15,14 @@
 # Complete example
 
 **Billed while it exists:** each endpoint is charged
-[by the hour for each subnet it is in](https://aws.amazon.com/privatelink/pricing/), which is three
-endpoints in two subnets here. Nothing else in it is.
+[by the hour for each subnet it is in](https://aws.amazon.com/privatelink/pricing/), which is six
+interface endpoints in two subnets here. Nothing else in it is.
 
-What Session Manager needs to reach an instance in a VPC with no internet gateway and no NAT gateway. The
+A VPC with no internet gateway and no NAT gateway, with single endpoints and a preset beside them. The
 environment comes from the Terraform workspace (`terraform.workspace`), not a variable. Run it with
 `just e2e complete`, which applies the stack then always destroys it.
+
+The single endpoints are what Session Manager needs to reach an instance, each with settings of its own:
 
 | Endpoint | Needed for |
 |----------|------------|
@@ -34,6 +36,16 @@ Some options of Session Manager take [more endpoints](https://docs.aws.amazon.co
 The `ssm` endpoint has a policy of its own. This account's identities reach this account's resources, and
 of the rest only the documents and parameters that AWS publishes. The other two have the module's default,
 which lets this account's identities through.
+
+The preset `tasks` is what a Fargate task needs to pull its image from Amazon ECR and write its log:
+`ecr.api`, `ecr.dkr`, `logs` and the gateway endpoint for `s3`, which takes the route table. Three security
+groups show how narrow the path can be:
+
+| Security group | In | Out |
+|----------------|----|-----|
+| `...-endpoints`, on the single endpoints | 443 from the VPC's range | Nothing |
+| `...-tasks-endpoints`, on the endpoints of the preset | 443 from `...-tasks` | Nothing |
+| `...-tasks`, for the tasks | Nothing | 443 to `...-tasks-endpoints`, and to the addresses of Amazon S3 |
 
 The plan warns that the VPC has no flow log, which a test VPC can do without.
 

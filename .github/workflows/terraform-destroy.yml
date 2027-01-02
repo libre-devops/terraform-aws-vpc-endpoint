@@ -10,8 +10,8 @@ on:
       stack:
         description: Example stack to destroy.
         type: choice
-        options: [minimal, complete]
-        default: minimal
+        options: [easy, minimal, complete]
+        default: easy
       workspace:
         description: Terraform workspace (environment).
         type: string

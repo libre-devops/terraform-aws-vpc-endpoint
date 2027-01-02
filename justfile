@@ -40,7 +40,7 @@ validate:
     Import-Module LibreDevOpsHelpers -Force
     Set-LdoLogFormat -Format Text
     Clear-LdoFinding
-    foreach ($path in @('.', 'examples/minimal', 'examples/complete')) {
+    foreach ($path in @('.', 'examples/easy', 'examples/minimal', 'examples/complete')) {
         Write-Host "== $path =="
         Invoke-LdoTerraformFmtCheck -CodePath $path
         terraform "-chdir=$path" init -backend=false -input=false | Out-Null
@@ -59,7 +59,7 @@ scan:
     Import-Module LibreDevOpsHelpers -Force
     Set-LdoLogFormat -Format Text
     Clear-LdoFinding
-    foreach ($path in @('.', 'examples/minimal', 'examples/complete')) {
+    foreach ($path in @('.', 'examples/easy', 'examples/minimal', 'examples/complete')) {
         Write-Host "== $path =="
         Invoke-LdoTrivy -CodePath $path
     }
@@ -122,9 +122,9 @@ destroy stack="complete":
     just _run destroy {{ stack }} {{ workspace }}
 
 # Apply an example then always destroy it in the same run (destroy even if apply fails), so
-# nothing is left running to incur AWS cost. Mirrors the CI self-test. Defaults to the minimal
-# example. Example: just e2e complete
-e2e stack="minimal":
+# nothing is left running to incur AWS cost. Mirrors the CI self-test. Defaults to the easy example.
+# Example: just e2e complete
+e2e stack="easy":
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
